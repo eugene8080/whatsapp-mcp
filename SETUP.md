@@ -36,6 +36,30 @@ conhost, at logon and every five minutes, with no execution time limit. A tempor
 QR/log-viewer window only tails the log: closing it does not stop the bridge.
 The viewer was closed after pairing. The phone's displayed device name remains
 unconfirmed; desktop metadata was verified in the rebuilt executable's source.
+Confirmed 2026-12-01: the phone lists the device as **PSCAP11 WhatsApp Bridge**.
+
+### Linked-device activity pulse (2026-12-01)
+
+On 2026-12-01 the phone's Linked devices screen showed "PSCAP11 WhatsApp Bridge -
+Logging out today. Open WhatsApp on this device to stay logged in." At that time the
+bridge was connected and storing messages, so an open connection does not count as use.
+The bridge had never sent presence. whatsmeow's `SendPresence` comment says to call it
+at least once after connecting, and presence "available" also sends the
+`unified_session` node that official clients send when they are opened. So, since the
+2026-10-22 pairing, WhatsApp had seen no use of the device. This cause is inferred
+from the warning and the code; no WhatsApp document names the signal.
+
+Fix: `whatsapp-bridge/activity.go` sends presence "available", waits 5 s, then sends
+"unavailable". It does this once when the bridge starts and again every 24 h. A missed
+pulse is retried every 15 min, and at once on reconnect. Side effect: the account shows
+"online" for about 5 s per day, and the phone may not ring for a message that arrives in
+those seconds. Each pulse logs `Device activity: pulse sent` in `store\bridge.log`.
+
+Deployed 2026-12-01 01:48 (PC time, UTC-7): the first pulse was logged at 01:48:23. The
+previous binary is kept as `whatsapp-bridge\whatsapp-bridge.prev.exe` for rollback.
+OPEN, waits on Eugene: check that the phone shows "Last active" for the device instead
+of "Logging out today". If WhatsApp logs it out anyway, re-pair: the QR code appears in
+`store\bridge.log` (section 1 below).
 
 ### 1. Authenticate WhatsApp (QR scan)
 Run the bridge manually the first time to scan the QR code:

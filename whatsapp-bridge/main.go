@@ -840,6 +840,10 @@ func main() {
 	}
 	defer messageStore.Close()
 
+	// Daily presence pulse so WhatsApp does not log this linked device out as unused
+	// (see activity.go). Created before the event handler so Connected events can nudge it.
+	activity := newDeviceActivity(client, logger)
+
 	// Setup event handling for messages and history sync
 	client.AddEventHandler(func(evt interface{}) {
 		switch v := evt.(type) {
@@ -853,6 +857,7 @@ func main() {
 
 		case *events.Connected:
 			logger.Infof("Connected to WhatsApp")
+			activity.nudge() // a pulse missed while disconnected goes out now
 
 		case *events.LoggedOut:
 			logger.Warnf("Device logged out, please scan QR code to log in again")
@@ -914,6 +919,14 @@ func main() {
 	// Start REST API server
 	startRESTServer(client, messageStore, 8080)
 
+	// Start the presence pulse. The first pulse goes out at once; later ones every 24 h.
+	activityCtx, stopActivity := context.WithCancel(context.Background())
+	activityDone := make(chan struct{})
+	go func() {
+		defer close(activityDone)
+		activity.run(activityCtx)
+	}()
+
 	// Create a channel to keep the main goroutine alive
 	exitChan := make(chan os.Signal, 1)
 	signal.Notify(exitChan, syscall.SIGINT, syscall.SIGTERM)
@@ -924,6 +937,14 @@ func main() {
 	<-exitChan
 
 	fmt.Println("Disconnecting...")
+	// Stop the pulse before the socket closes, so a pulse in its online window can still send
+	// "unavailable". Bounded wait: a hung send must not block shutdown.
+	stopActivity()
+	select {
+	case <-activityDone:
+	case <-time.After(5 * time.Second):
+		logger.Warnf("Device activity loop did not stop within 5s; disconnecting anyway")
+	}
 	// Disconnect client
 	client.Disconnect()
 }
