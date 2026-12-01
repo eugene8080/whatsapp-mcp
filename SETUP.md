@@ -57,9 +57,16 @@ those seconds. Each pulse logs `Device activity: pulse sent` in `store\bridge.lo
 
 Deployed 2026-12-01 01:48 (PC time, UTC-7): the first pulse was logged at 01:48:23. The
 previous binary is kept as `whatsapp-bridge\whatsapp-bridge.prev.exe` for rollback.
-OPEN, waits on Eugene: check that the phone shows "Last active" for the device instead
-of "Logging out today". If WhatsApp logs it out anyway, re-pair: the QR code appears in
-`store\bridge.log` (section 1 below).
+Verified 2026-12-01 from Eugene's phone screenshot: the device shows "Last active today
+at 16:48" (HKT, the minute of the first pulse) instead of "Logging out today". If WhatsApp
+logs it out anyway, re-pair: the QR code appears in `store\bridge.log` (section 1 below).
+
+Same warning on the other linked device, 2026-12-01: "Google Chrome (Beeper) - Logging
+out in 5 days", last active 7 Nov. Beeper's WhatsApp link runs on Beeper's servers
+(Beeper Desktop API `/v1/accounts`: provider `cloud`, status `connected`, newest WhatsApp
+activity 2026-12-01 10:43 UTC), so this bridge's pulse cannot help it. Inferred, not
+verified: it counts as used only when Eugene uses Beeper itself (open a WhatsApp chat). The phone lists four linked devices: Windows, this
+bridge, Beeper, Garmin tactix 8.
 
 ### 1. Authenticate WhatsApp (QR scan)
 Run the bridge manually the first time to scan the QR code:
