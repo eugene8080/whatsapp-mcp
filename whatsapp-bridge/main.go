@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"mime"
 	"net/http"
 	"os"
 	"os/signal"
@@ -207,6 +208,48 @@ type SendMessageRequest struct {
 	MediaPath string `json:"media_path,omitempty"`
 }
 
+var documentMIMETypes = map[string]string{
+	".pdf":  "application/pdf",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".txt":  "text/plain",
+	".csv":  "text/csv",
+	".zip":  "application/zip",
+}
+
+func documentMIMEType(fileName string) string {
+	ext := strings.ToLower(filepath.Ext(fileName))
+	// Prefer consistent types for common attachments over host MIME registrations.
+	if mimeType := documentMIMETypes[ext]; mimeType != "" {
+		return mimeType
+	}
+	if mimeType := mime.TypeByExtension(ext); mimeType != "" {
+		return mimeType
+	}
+	return "application/octet-stream"
+}
+
+func mediaFileName(mediaPath string) string {
+	// filepath.Base follows host conventions. Accept either path separator for metadata.
+	return filepath.Base(strings.ReplaceAll(mediaPath, `\`, "/"))
+}
+
+func newDocumentMessage(fileName, caption string, upload whatsmeow.UploadResponse) *waProto.DocumentMessage {
+	return &waProto.DocumentMessage{
+		Title:         proto.String(fileName),
+		FileName:      proto.String(fileName),
+		Caption:       proto.String(caption),
+		Mimetype:      proto.String(documentMIMEType(fileName)),
+		URL:           &upload.URL,
+		DirectPath:    &upload.DirectPath,
+		MediaKey:      upload.MediaKey,
+		FileEncSHA256: upload.FileEncSHA256,
+		FileSHA256:    upload.FileSHA256,
+		FileLength:    &upload.FileLength,
+	}
+}
+
 // Function to send a WhatsApp message
 func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message string, mediaPath string) (bool, string) {
 	if !client.IsConnected() {
@@ -245,46 +288,46 @@ func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message str
 		}
 
 		// Determine media type and mime type based on file extension
-		fileExt := strings.ToLower(mediaPath[strings.LastIndex(mediaPath, ".")+1:])
+		fileName := mediaFileName(mediaPath)
+		fileExt := strings.ToLower(filepath.Ext(fileName))
 		var mediaType whatsmeow.MediaType
 		var mimeType string
 
 		// Handle different media types
 		switch fileExt {
 		// Image types
-		case "jpg", "jpeg":
+		case ".jpg", ".jpeg":
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/jpeg"
-		case "png":
+		case ".png":
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/png"
-		case "gif":
+		case ".gif":
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/gif"
-		case "webp":
+		case ".webp":
 			mediaType = whatsmeow.MediaImage
 			mimeType = "image/webp"
 
 		// Audio types
-		case "ogg":
+		case ".ogg":
 			mediaType = whatsmeow.MediaAudio
 			mimeType = "audio/ogg; codecs=opus"
 
 		// Video types
-		case "mp4":
+		case ".mp4":
 			mediaType = whatsmeow.MediaVideo
 			mimeType = "video/mp4"
-		case "avi":
+		case ".avi":
 			mediaType = whatsmeow.MediaVideo
 			mimeType = "video/avi"
-		case "mov":
+		case ".mov":
 			mediaType = whatsmeow.MediaVideo
 			mimeType = "video/quicktime"
 
 		// Document types (for any other file type)
 		default:
 			mediaType = whatsmeow.MediaDocument
-			mimeType = "application/octet-stream"
 		}
 
 		// Upload media to WhatsApp servers
@@ -350,17 +393,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message str
 				FileLength:    &resp.FileLength,
 			}
 		case whatsmeow.MediaDocument:
-			msg.DocumentMessage = &waProto.DocumentMessage{
-				Title:         proto.String(mediaPath[strings.LastIndex(mediaPath, "/")+1:]),
-				Caption:       proto.String(message),
-				Mimetype:      proto.String(mimeType),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-			}
+			msg.DocumentMessage = newDocumentMessage(fileName, message, resp)
 		}
 	} else {
 		msg.Conversation = proto.String(message)
